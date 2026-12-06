@@ -132,6 +132,9 @@
         <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="issues">
           Issues &amp; Sub-tasks <span class="badge" id="tabCountIssues">0</span>
         </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tree">
+          Main → Linked Sub-tasks <span class="badge" id="tabCountTree">0</span>
+        </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="history">
           Full History Timeline <span class="badge" id="tabCountHistory">0</span>
         </button>
@@ -168,6 +171,14 @@
             <tbody id="issuesTbody"></tbody>
           </table>
         </div>
+      </div>
+
+      <!-- Tab 1.5: Main -> Linked Sub-tasks Tree (IPG / URC -> IN) -->
+      <div class="tab-panel" id="panel-tree" role="tabpanel" hidden>
+        <div class="table-toolbar">
+          <span class="muted" id="treeCountInfo">0 linked parent tasks</span>
+        </div>
+        <div class="tree-list" id="treeContainer"></div>
       </div>
 
       <!-- Tab 2: History Timeline -->
