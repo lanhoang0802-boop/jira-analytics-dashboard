@@ -3,6 +3,7 @@
 
   const STORAGE_KEYS = {
     GAS_URL: 'jira_analytics_gas_url',
+    SYNC_DAYS: 'jira_analytics_sync_days',
     APP_PIN: 'jira_analytics_app_pin',
     THEME: 'jira_analytics_theme',
   };
@@ -13,8 +14,11 @@
     history: [],
     fields: [],
     filteredIssues: [],
+    mainTasks: [],
+    subTasks: [],
     filteredHistory: [],
-    page: 1,
+    mainPage: 1,
+    subPage: 1,
     pageSize: 50,
     charts: {},
   };
@@ -26,6 +30,9 @@
     bindEvents();
 
     const savedUrl = localStorage.getItem(STORAGE_KEYS.GAS_URL);
+    const savedDays = localStorage.getItem(STORAGE_KEYS.SYNC_DAYS) || '7';
+    $('inputSyncDays').value = savedDays;
+
     if (savedUrl) {
       $('inputGasUrl').value = savedUrl;
       $('inputAppPin').value = localStorage.getItem(STORAGE_KEYS.APP_PIN) || '';
@@ -56,9 +63,11 @@
     $('settingsForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const url = $('inputGasUrl').value.trim();
+      const days = $('inputSyncDays').value.trim() || '7';
       const pin = $('inputAppPin').value.trim();
       if (!url) return;
       localStorage.setItem(STORAGE_KEYS.GAS_URL, url);
+      localStorage.setItem(STORAGE_KEYS.SYNC_DAYS, days);
       localStorage.setItem(STORAGE_KEYS.APP_PIN, pin);
       $('settingsDialog').close();
       fetchFromGas('read');
@@ -69,13 +78,14 @@
       loadDemoData();
     });
 
-    $('btnSync7d').addEventListener('click', () => {
+    $('btnFetchMerge').addEventListener('click', () => {
       const url = localStorage.getItem(STORAGE_KEYS.GAS_URL);
       if (!url) {
         $('settingsDialog').showModal();
         return;
       }
-      fetchFromGas('sync', { days: 7 });
+      const days = parseInt(localStorage.getItem(STORAGE_KEYS.SYNC_DAYS) || '7', 10) || 7;
+      fetchFromGas('sync', { days });
     });
 
     $('jsonFileInput').addEventListener('change', (e) => {
@@ -85,7 +95,7 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result));
-          ingestDataset(parsed, `Loaded local file: ${file.name}`);
+          ingestDataset(parsed, `Loaded local snapshot: ${file.name}`);
         } catch (err) {
           alert('Invalid JSON file: ' + err.message);
         }
@@ -93,37 +103,74 @@
       reader.readAsText(file);
     });
 
-    ['globalSearch', 'filterProject', 'filterType', 'filterScope', 'filterStatus', 'filterAssignee']
-      .forEach((id) => {
-        $(id).addEventListener('input', () => {
-          state.page = 1;
-          applyFilters();
-        });
+    [
+      'globalSearch',
+      'filterDateField',
+      'filterDateFrom',
+      'filterDateTo',
+      'filterAnyValue',
+      'filterProject',
+      'filterStatus',
+    ].forEach((id) => {
+      $(id).addEventListener('input', () => {
+        state.mainPage = 1;
+        state.subPage = 1;
+        applyFilters();
       });
+    });
 
-    $('btnResetFilters').addEventListener('click', () => {
-      $('globalSearch').value = '';
-      $('filterProject').value = '';
-      $('filterType').value = '';
-      $('filterScope').value = '';
-      $('filterStatus').value = '';
-      $('filterAssignee').value = '';
-      state.page = 1;
+    $('filterAnyField').addEventListener('change', () => {
+      const fieldName = $('filterAnyField').value;
+      const valInput = $('filterAnyValue');
+      valInput.value = '';
+      valInput.disabled = !fieldName;
+      populateAnyFieldDatalist(fieldName);
+      state.mainPage = 1;
+      state.subPage = 1;
       applyFilters();
     });
 
-    $('btnPrevPage').addEventListener('click', () => {
-      if (state.page > 1) {
-        state.page--;
-        renderIssuesTable();
+    $('btnResetFilters').addEventListener('click', () => {
+      $('globalSearch').value = '';
+      $('filterDateField').value = 'Created';
+      $('filterDateFrom').value = '';
+      $('filterDateTo').value = '';
+      $('filterAnyField').value = '';
+      $('filterAnyValue').value = '';
+      $('filterAnyValue').disabled = true;
+      $('anyFieldValueList').innerHTML = '';
+      $('filterProject').value = '';
+      $('filterStatus').value = '';
+      state.mainPage = 1;
+      state.subPage = 1;
+      applyFilters();
+    });
+
+    $('btnPrevMain').addEventListener('click', () => {
+      if (state.mainPage > 1) {
+        state.mainPage--;
+        renderMainTable();
+      }
+    });
+    $('btnNextMain').addEventListener('click', () => {
+      const maxPage = Math.max(1, Math.ceil(state.mainTasks.length / state.pageSize));
+      if (state.mainPage < maxPage) {
+        state.mainPage++;
+        renderMainTable();
       }
     });
 
-    $('btnNextPage').addEventListener('click', () => {
-      const maxPage = Math.max(1, Math.ceil(state.filteredIssues.length / state.pageSize));
-      if (state.page < maxPage) {
-        state.page++;
-        renderIssuesTable();
+    $('btnPrevSub').addEventListener('click', () => {
+      if (state.subPage > 1) {
+        state.subPage--;
+        renderSubTable();
+      }
+    });
+    $('btnNextSub').addEventListener('click', () => {
+      const maxPage = Math.max(1, Math.ceil(state.subTasks.length / state.pageSize));
+      if (state.subPage < maxPage) {
+        state.subPage++;
+        renderSubTable();
       }
     });
 
@@ -155,8 +202,11 @@
     const params = new URLSearchParams({ action, ...extraParams });
     if (pin) params.set('pin', pin);
 
+    $('btnFetchMerge').disabled = true;
     $('syncStatusText').textContent =
-      action === 'sync' ? 'Syncing last 7 days from Jira to Google Sheet...' : 'Loading data from Google Sheet...';
+      action === 'sync'
+        ? `Fetching & merging last ${extraParams.days || 7} days from Jira into Google Sheet...`
+        : 'Loading data from Google Sheet...';
 
     try {
       const resp = await fetch(`${baseUrl}?${params.toString()}`);
@@ -167,7 +217,7 @@
       }
       if (action === 'sync') {
         $('syncStatusText').textContent =
-          `Synced ${data.issuesCount} issues (${data.historyRows} history rows) in ${data.durationSec}s. Reloading...`;
+          `Merged ${data.issuesCount} issues (Total in sheet: ${data.totalSheetIssues || data.issuesCount}) in ${data.durationSec}s. Refreshing...`;
         await fetchFromGas('read');
         return;
       }
@@ -177,6 +227,8 @@
       );
     } catch (err) {
       $('syncStatusText').textContent = `Connection failed: ${err.message}`;
+    } finally {
+      $('btnFetchMerge').disabled = false;
     }
   }
 
@@ -186,7 +238,6 @@
     state.fields = Array.isArray(data.fields) ? data.fields : [];
     state.issueByKey = {};
 
-    // Pre-parse All Fields JSON once for fast searching & field explorer
     for (const iss of state.issues) {
       state.issueByKey[iss.Key] = iss;
       if (typeof iss['All Fields JSON'] === 'string' && iss['All Fields JSON']) {
@@ -195,32 +246,72 @@
         } catch {
           iss._parsedFields = {};
         }
-      } else if (iss._parsedFields && typeof iss._parsedFields === 'object') {
-        // already parsed
-      } else {
+      } else if (!iss._parsedFields || typeof iss._parsedFields !== 'object') {
         iss._parsedFields = {};
       }
     }
 
     $('syncStatusText').textContent = statusLabel;
     populateFilterDropdowns();
-    populateFieldPicker();
+    populateAllFieldDropdowns();
     applyFilters();
   }
 
   function populateFilterDropdowns() {
     fillSelect('filterProject', uniqueValues(state.issues, 'Project'), 'All Projects');
-    fillSelect('filterType', uniqueValues(state.issues, 'Issue Type'), 'All Types');
     fillSelect('filterStatus', uniqueValues(state.issues, 'Status'), 'All Statuses');
-    fillSelect('filterAssignee', uniqueValues(state.issues, 'Assignee'), 'All Assignees');
   }
 
-  function populateFieldPicker() {
+  function populateAllFieldDropdowns() {
     const names = new Set();
     state.issues.forEach((iss) => {
       Object.keys(iss._parsedFields || {}).forEach((k) => names.add(k));
     });
-    fillSelect('fieldPicker', Array.from(names).sort(), '-- Choose a field --');
+    const sorted = Array.from(names).sort();
+    fillSelect('filterAnyField', sorted, '-- Any Field --');
+    fillSelect('fieldPicker', sorted, '-- Choose a field --');
+  }
+
+  function populateAnyFieldDatalist(fieldName) {
+    const dl = $('anyFieldValueList');
+    dl.innerHTML = '';
+    if (!fieldName) return;
+
+    const vals = new Set();
+    state.issues.forEach((iss) => {
+      const str = getAnyFieldString(iss, fieldName);
+      if (str) vals.add(str);
+    });
+
+    Array.from(vals).sort().slice(0, 250).forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v;
+      dl.appendChild(opt);
+    });
+  }
+
+  function getAnyFieldString(iss, fieldName) {
+    const raw = (iss._parsedFields || {})[fieldName];
+    if (raw !== undefined && raw !== null && raw !== '') {
+      if (Array.isArray(raw)) return raw.join(', ');
+      if (typeof raw === 'object') return JSON.stringify(raw);
+      return String(raw);
+    }
+    const top = iss[fieldName];
+    return top !== undefined && top !== null ? String(top) : '';
+  }
+
+  function isSubtaskIssue(iss) {
+    if (iss['Is Subtask'] === true || String(iss['Is Subtask']).toLowerCase() === 'true') return true;
+    if (iss.Project === 'IN') return true;
+    const itype = String(iss['Issue Type'] || '').toLowerCase();
+    return itype.includes('sub-task') || itype.includes('subtask');
+  }
+
+  function isMainTaskIssue(iss) {
+    if (isSubtaskIssue(iss)) return false;
+    const itype = String(iss['Issue Type'] || '').toLowerCase();
+    return iss.Project === 'IPG' || itype.includes('assignment') || !iss['Parent Key'];
   }
 
   function fillSelect(id, values, defaultLabel) {
@@ -242,13 +333,14 @@
 
   function applyFilters() {
     const q = $('globalSearch').value.trim().toLowerCase();
+    const dateField = $('filterDateField').value || 'Created';
+    const dateFrom = $('filterDateFrom').value;
+    const dateTo = $('filterDateTo').value;
+    const anyField = $('filterAnyField').value;
+    const anyValue = $('filterAnyValue').value.trim().toLowerCase();
     const proj = $('filterProject').value;
-    const type = $('filterType').value;
-    const scope = $('filterScope').value;
     const status = $('filterStatus').value;
-    const assignee = $('filterAssignee').value;
 
-    // Build set of issue keys matching history query if q is non-empty
     const historyMatchedKeys = new Set();
     if (q) {
       for (const h of state.history) {
@@ -259,12 +351,21 @@
 
     state.filteredIssues = state.issues.filter((iss) => {
       if (proj && iss.Project !== proj) return false;
-      if (type && iss['Issue Type'] !== type) return false;
-      const isSub = iss['Is Subtask'] === true || String(iss['Is Subtask']).toLowerCase() === 'true';
-      if (scope === 'main' && isSub) return false;
-      if (scope === 'subtask' && !isSub) return false;
       if (status && iss.Status !== status) return false;
-      if (assignee && iss.Assignee !== assignee) return false;
+
+      if (dateFrom || dateTo) {
+        const rawDate = String(iss[dateField] || '').slice(0, 10);
+        if (!rawDate) return false;
+        if (dateFrom && rawDate < dateFrom) return false;
+        if (dateTo && rawDate > dateTo) return false;
+      }
+
+      if (anyField && anyValue) {
+        const fieldStr = getAnyFieldString(iss, anyField).toLowerCase();
+        if (!fieldStr.includes(anyValue)) return false;
+      } else if (anyField && !anyValue) {
+        if (!getAnyFieldString(iss, anyField)) return false;
+      }
 
       if (q) {
         const baseHay = `${iss.Key} ${iss.Summary} ${iss['Parent Key']} ${iss.Client} ${iss['Client TAG']} ${iss.Labels} ${iss['All Fields JSON'] || ''}`.toLowerCase();
@@ -273,12 +374,16 @@
       return true;
     });
 
+    state.mainTasks = state.filteredIssues.filter(isMainTaskIssue);
+    state.subTasks = state.filteredIssues.filter(isSubtaskIssue);
+
     const allowedKeys = new Set(state.filteredIssues.map((i) => i.Key));
     state.filteredHistory = state.history.filter((h) => allowedKeys.has(h['Issue Key']));
 
     renderKPIs();
     renderCharts();
-    renderIssuesTable();
+    renderMainTable();
+    renderSubTable();
     renderTreeView();
     renderHistoryTable();
     renderFieldExplorer();
@@ -287,40 +392,24 @@
   function renderKPIs() {
     const issues = state.filteredIssues;
     const total = issues.length;
-    const subCount = issues.filter((i) => i['Is Subtask'] === true || String(i['Is Subtask']).toLowerCase() === 'true').length;
-    const mainCount = total - subCount;
-
     const doneSet = new Set(['done', 'resolved', 'closed']);
     const doneCount = issues.filter((i) => doneSet.has(String(i.Status || '').toLowerCase())).length;
     const rate = total ? Math.round((doneCount / total) * 100) : 0;
-
-    let cycleSum = 0;
-    let cycleCnt = 0;
-    issues.forEach((i) => {
-      if (i.Created && i.Resolved) {
-        const ms = new Date(i.Resolved) - new Date(i.Created);
-        if (ms > 0 && Number.isFinite(ms)) {
-          cycleSum += ms / 3600000;
-          cycleCnt++;
-        }
-      }
-    });
-    const avgCycle = cycleCnt ? (cycleSum / cycleCnt).toFixed(1) + 'h' : '--';
-
     const authors = new Set(state.filteredHistory.map((h) => h.Author).filter(Boolean));
 
-    $('kpiTotal').textContent = total.toLocaleString();
-    $('kpiTotalSub').textContent = `${mainCount} main · ${subCount} sub-tasks`;
+    $('kpiMainCount').textContent = state.mainTasks.length.toLocaleString();
+    $('kpiMainSub').textContent = `Out of ${total.toLocaleString()} filtered issues`;
+    $('kpiSubCount').textContent = state.subTasks.length.toLocaleString();
+    $('kpiSubSub').textContent = 'IN / URC / Jira sub-tasks';
     $('kpiCompletion').textContent = `${rate}%`;
     $('kpiCompletionSub').textContent = `${doneCount} resolved / closed`;
-    $('kpiCycle').textContent = avgCycle;
-    $('kpiCycleSub').textContent = `${cycleCnt} completed issues`;
     $('kpiHistory').textContent = state.filteredHistory.length.toLocaleString();
     $('kpiHistorySub').textContent = `${authors.size} unique authors`;
 
-    $('tabCountIssues').textContent = total;
+    $('tabCountMain').textContent = state.mainTasks.length;
+    $('tabCountSub').textContent = state.subTasks.length;
     $('tabCountHistory').textContent = state.filteredHistory.length;
-    $('tabCountFields').textContent = $('fieldPicker').options.length - 1;
+    $('tabCountFields').textContent = Math.max(0, $('fieldPicker').options.length - 1);
   }
 
   function renderCharts() {
@@ -329,7 +418,6 @@
     const textColor = isLight ? '#334155' : '#cbd5e1';
     const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
 
-    // 1. Daily Activity
     const dailyMap = {};
     const addDay = (iso, key) => {
       if (!iso) return;
@@ -354,7 +442,6 @@
       ],
     }, textColor, gridColor);
 
-    // 2. Status Donut
     const statusCounts = countBy(state.filteredIssues, 'Status');
     upsertChart('chartStatus', 'doughnut', {
       labels: Object.keys(statusCounts),
@@ -364,14 +451,12 @@
       }],
     }, textColor, gridColor, { cutout: '60%' });
 
-    // 3. Project Bar
     const projCounts = topEntries(countBy(state.filteredIssues, 'Project'), 10);
     upsertChart('chartProject', 'bar', {
       labels: projCounts.map((x) => x[0]),
       datasets: [{ label: 'Issues', data: projCounts.map((x) => x[1]), backgroundColor: '#ff6b00' }],
     }, textColor, gridColor);
 
-    // 4. Assignee Horizontal Bar
     const assCounts = topEntries(countBy(state.filteredIssues, 'Assignee'), 10);
     upsertChart('chartAssignee', 'bar', {
       labels: assCounts.map((x) => x[0]),
@@ -399,30 +484,64 @@
     });
   }
 
-  function renderIssuesTable() {
-    const start = (state.page - 1) * state.pageSize;
-    const slice = state.filteredIssues.slice(start, start + state.pageSize);
-    const total = state.filteredIssues.length;
+  function renderMainTable() {
+    const start = (state.mainPage - 1) * state.pageSize;
+    const slice = state.mainTasks.slice(start, start + state.pageSize);
+    const total = state.mainTasks.length;
 
-    $('issuesPaginationInfo').textContent = total
-      ? `Showing ${start + 1}–${Math.min(start + state.pageSize, total)} of ${total} issues`
-      : 'No matching issues';
+    $('mainPaginationInfo').textContent = total
+      ? `Showing ${start + 1}–${Math.min(start + state.pageSize, total)} of ${total} main tasks`
+      : 'No matching main tasks';
 
-    const tbody = $('issuesTbody');
+    const tbody = $('mainTbody');
     tbody.innerHTML = '';
 
     slice.forEach((iss) => {
       const tr = document.createElement('tr');
-      const isSub = iss['Is Subtask'] === true || String(iss['Is Subtask']).toLowerCase() === 'true';
-      const statusCls = statusBadgeClass(iss.Status);
+      const linked = extractLinkedKeys(iss);
       tr.innerHTML = `
-        <td><strong>${escapeHtml(iss.Key)}</strong>${isSub ? ' <span class="badge badge-sub">Sub</span>' : ''}</td>
+        <td><strong>${escapeHtml(iss.Key)}</strong></td>
         <td>${escapeHtml(iss.Project)}</td>
         <td>${escapeHtml(iss['Issue Type'])}</td>
         <td>${escapeHtml(iss.Summary)}</td>
-        <td><span class="badge ${statusCls}">${escapeHtml(iss.Status)}</span></td>
+        <td><span class="badge ${statusBadgeClass(iss.Status)}">${escapeHtml(iss.Status)}</span></td>
+        <td>${escapeHtml(iss['Client TAG'] || iss.Client || '')}</td>
+        <td>${escapeHtml(linked.join(', '))}</td>
+        <td>${escapeHtml(formatDate(iss.Created))}</td>
+        <td>${escapeHtml(formatDate(iss['Deadline Post-production'] || iss['Due Date']))}</td>
+        <td>${escapeHtml(String(iss['History Count'] || 0))}</td>
+        <td><button type="button" class="btn btn-secondary btn-sm">Inspect</button></td>
+      `;
+      tr.querySelector('button').addEventListener('click', () => openIssueModal(iss));
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderSubTable() {
+    const start = (state.subPage - 1) * state.pageSize;
+    const slice = state.subTasks.slice(start, start + state.pageSize);
+    const total = state.subTasks.length;
+
+    $('subPaginationInfo').textContent = total
+      ? `Showing ${start + 1}–${Math.min(start + state.pageSize, total)} of ${total} sub-tasks`
+      : 'No matching sub-tasks';
+
+    const tbody = $('subTbody');
+    tbody.innerHTML = '';
+
+    slice.forEach((iss) => {
+      const tr = document.createElement('tr');
+      const parentRef = iss['Parent Key'] || extractLinkedKeys(iss).join(', ');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(iss.Key)}</strong> <span class="badge badge-sub">Sub</span></td>
+        <td>${escapeHtml(iss.Project)}</td>
+        <td>${escapeHtml(iss['Issue Type'])}</td>
+        <td>${escapeHtml(parentRef)}</td>
+        <td>${escapeHtml(iss.Summary)}</td>
+        <td><span class="badge ${statusBadgeClass(iss.Status)}">${escapeHtml(iss.Status)}</span></td>
         <td>${escapeHtml(iss.Assignee)}</td>
         <td>${escapeHtml(iss['Client TAG'] || iss.Client || '')}</td>
+        <td>${escapeHtml(formatDate(iss.Created))}</td>
         <td>${escapeHtml(formatDate(iss.Updated))}</td>
         <td>${escapeHtml(String(iss['History Count'] || 0))}</td>
         <td><button type="button" class="btn btn-secondary btn-sm">Inspect</button></td>
@@ -447,11 +566,7 @@
     const container = $('treeContainer');
     if (!container) return;
 
-    const parents = state.filteredIssues.filter((iss) => {
-      const linked = extractLinkedKeys(iss);
-      return linked.length > 0 || iss.Project === 'IPG';
-    });
-
+    const parents = state.mainTasks.filter((iss) => extractLinkedKeys(iss).length > 0 || iss.Project === 'IPG');
     $('tabCountTree').textContent = parents.length;
     $('treeCountInfo').textContent = `${parents.length} main/linked parent tasks (showing up to 100)`;
     container.innerHTML = '';
@@ -500,7 +615,7 @@
             `;
             row.querySelector('button').addEventListener('click', () => openIssueModal(child));
           } else {
-            row.innerHTML = `<strong>${escapeHtml(ck)}</strong> <span class="muted">(Outside current 7-day sync window)</span>`;
+            row.innerHTML = `<strong>${escapeHtml(ck)}</strong> <span class="muted">(Outside current sync window)</span>`;
           }
           childrenWrap.appendChild(row);
         });
@@ -548,9 +663,8 @@
 
     const counts = {};
     state.filteredIssues.forEach((iss) => {
-      const raw = (iss._parsedFields || {})[fieldName];
-      if (raw === undefined || raw === null || raw === '') return;
-      const val = Array.isArray(raw) ? raw.join(', ') : (typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
+      const val = getAnyFieldString(iss, fieldName);
+      if (!val) return;
       counts[val] = (counts[val] || 0) + 1;
     });
 
@@ -651,90 +765,85 @@
   function loadDemoData() {
     const sample = {
       count: 3,
-      historyCount: 4,
+      historyCount: 3,
       lastSync: new Date().toISOString(),
       issues: [
+        {
+          Key: 'IPG-69766',
+          Project: 'IPG',
+          'Issue Type': 'Assignment',
+          'Is Subtask': false,
+          'Parent Key': '',
+          Summary: 'Lille markeveien 11 - Sample Main Task',
+          Status: 'In Progress',
+          Assignee: 'Unassigned',
+          'Client TAG': 'ABE',
+          'Linked Issues': 'is blocked by IN-523343; is blocked by IN-523344',
+          Created: new Date(Date.now() - 86400000).toISOString(),
+          Updated: new Date().toISOString(),
+          Resolved: '',
+          'History Count': 1,
+          'All Fields JSON': JSON.stringify({
+            Summary: 'Lille markeveien 11 - Sample Main Task',
+            Status: 'In Progress',
+            'Client TAG': 'ABE',
+            'RE-Photo-HDR': '24',
+          }),
+        },
+        {
+          Key: 'IN-523343',
+          Project: 'IN',
+          'Issue Type': 'Photo editing',
+          'Is Subtask': false,
+          'Parent Key': '',
+          Summary: 'Sample Linked Sub-task (Photo Editing)',
+          Status: 'Closed',
+          Assignee: 'Athur',
+          'Client TAG': 'ABE',
+          'Linked Issues': 'blocks IPG-69766',
+          Created: new Date(Date.now() - 80000000).toISOString(),
+          Updated: new Date(Date.now() - 10000000).toISOString(),
+          Resolved: new Date(Date.now() - 10000000).toISOString(),
+          'History Count': 1,
+          'All Fields JSON': JSON.stringify({
+            Summary: 'Sample Linked Sub-task (Photo Editing)',
+            Status: 'Closed',
+            'Assessment point': 'unassessed..',
+          }),
+        },
         {
           Key: 'URC-32474',
           Project: 'URC',
           'Issue Type': 'Assignment',
           'Is Subtask': false,
           'Parent Key': '',
-          Summary: 'Sample Assignment (Connect GAS Web App in Settings)',
+          Summary: 'Sample URC Main Assignment',
           Status: 'Scheduled for Processing',
           Assignee: 'Unassigned',
-          'Client TAG': 'ABE',
-          Created: new Date(Date.now() - 86400000).toISOString(),
+          'Client TAG': 'DAN',
+          'Linked Issues': 'is blocked by IN-523353',
+          Created: new Date(Date.now() - 40000000).toISOString(),
           Updated: new Date().toISOString(),
           Resolved: '',
-          'History Count': 2,
+          'History Count': 1,
           'All Fields JSON': JSON.stringify({
-            Summary: 'Sample Assignment',
+            Summary: 'Sample URC Main Assignment',
             Status: 'Scheduled for Processing',
-            'Client TAG': 'ABE',
-            'RE-Photo-HDR': '24',
-          }),
-        },
-        {
-          Key: 'WTP-5644',
-          Project: 'WTP',
-          'Issue Type': 'Sub-Task',
-          'Is Subtask': true,
-          'Parent Key': 'WTP-5600',
-          Summary: 'Sample Sub-Task with History',
-          Status: 'In Progress',
-          Assignee: 'Ken',
-          'Client TAG': 'QRD',
-          Created: new Date(Date.now() - 172800000).toISOString(),
-          Updated: new Date().toISOString(),
-          Resolved: '',
-          'History Count': 1,
-          'All Fields JSON': JSON.stringify({
-            Summary: 'Sample Sub-Task with History',
-            Status: 'In Progress',
-            'Responsible Operator': 'Ken',
-          }),
-        },
-        {
-          Key: 'IN-523352',
-          Project: 'IN',
-          'Issue Type': 'Photo editing',
-          'Is Subtask': false,
-          'Parent Key': '',
-          Summary: 'Sample Completed Photo Editing Task',
-          Status: 'Closed',
-          Assignee: 'Athur',
-          'Client TAG': 'BLK',
-          Created: new Date(Date.now() - 259200000).toISOString(),
-          Updated: new Date(Date.now() - 10000000).toISOString(),
-          Resolved: new Date(Date.now() - 10000000).toISOString(),
-          'History Count': 1,
-          'All Fields JSON': JSON.stringify({
-            Summary: 'Sample Completed Photo Editing Task',
-            Status: 'Closed',
-            'Assessment point': 'unassessed..',
+            'Client TAG': 'DAN',
           }),
         },
       ],
       history: [
         {
-          'Issue Key': 'URC-32474',
+          'Issue Key': 'IPG-69766',
           'Changed At': new Date(Date.now() - 40000000).toISOString(),
           Author: 'Helen',
           Field: 'Link',
           From: '',
-          To: 'This work item is blocked by IN-523353',
+          To: 'This work item is blocked by IN-523343',
         },
         {
-          'Issue Key': 'WTP-5644',
-          'Changed At': new Date(Date.now() - 30000000).toISOString(),
-          Author: 'Hoang Tu',
-          Field: 'Responsible Operator',
-          From: '',
-          To: 'Ken',
-        },
-        {
-          'Issue Key': 'IN-523352',
+          'Issue Key': 'IN-523343',
           'Changed At': new Date(Date.now() - 10000000).toISOString(),
           Author: 'Athur',
           Field: 'status',
@@ -743,7 +852,7 @@
         },
       ],
     };
-    ingestDataset(sample, 'Demo mode — click Settings to connect your Google Apps Script URL or Load JSON');
+    ingestDataset(sample, 'Demo mode — click Settings to connect Apps Script or Load JSON');
   }
 
   document.addEventListener('DOMContentLoaded', init);
