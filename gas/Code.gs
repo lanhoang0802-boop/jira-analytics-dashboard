@@ -36,7 +36,8 @@ const MAIN_HEADERS = [
 const SUB_HEADERS = [
   'Key', 'Project', 'Issue Type', 'Linked Main Task(s)', 'Parent Key',
   'Summary', 'Status', 'Priority', 'Assignee', 'Responsible Operator',
-  'Participants', 'Reporter', 'Client TAG', 'Created', 'First In Progress At',
+  'Team', 'Participants', 'Reporter', 'Client TAG', 'Output Photos',
+  'Created', 'First In Progress At', 'First Closed / QC At',
   'Updated', 'Resolved', 'Work Speed (Sec)', 'Shift (ICT)',
   'Assessment point', 'Labels', 'History Count', 'All Fields JSON', 'Synced_At',
 ];
@@ -276,6 +277,7 @@ function syncJiraToSheet(opts) {
       const linkedStr = linkedKeys.join(', ');
       const linkedRef = parentKey || linkedStr;
       let firstInProgressAt = '';
+      let firstClosedAt = '';
 
       for (const h of histories) {
         const author = (h.author && (h.author.displayName || h.author.emailAddress)) || 'System';
@@ -283,9 +285,13 @@ function syncJiraToSheet(opts) {
         const hId = String(h.id || '');
         const items = Array.isArray(h.items) ? h.items : [];
         for (const item of items) {
-          if (item.field === 'status' && String(item.toString || '').toLowerCase() === 'in progress') {
-            if (!firstInProgressAt || changedAt < firstInProgressAt) {
+          if (item.field === 'status') {
+            const toSt = String(item.toString || '').toLowerCase();
+            if (!firstInProgressAt && (toSt.includes('in progress') || toSt.includes('processing'))) {
               firstInProgressAt = changedAt;
+            }
+            if (!firstClosedAt && ['closed', 'done', 'resolved', 'quality control 2', 'qc 2', 'for review', 'quality control'].some(k => toSt.includes(k))) {
+              firstClosedAt = changedAt;
             }
           }
           historyRows.push([
@@ -303,8 +309,13 @@ function syncJiraToSheet(opts) {
 
       if (isSub) {
         const respOp = getFieldByName(allFieldsNamed, 'Responsible Operator ..  ') || getFieldByName(allFieldsNamed, 'Responsible Operator');
+        const opName = respOp || ((f.assignee && f.assignee.displayName) || '');
+        const teamMatch = opName.match(/^([A-Za-z]+)\s*-\s*/);
+        const teamName = teamMatch ? teamMatch[1] : '';
         const participants = getFieldByName(allFieldsNamed, 'Participant');
-        const workSpeedSec = calcDurationSec(firstInProgressAt || f.created, f.resolutiondate);
+        const outputPhotos = getFieldByName(allFieldsNamed, 'Output photo') || getFieldByName(allFieldsNamed, 'Output photo[Number]') || getFieldByName(allFieldsNamed, 'RE-Photo-HDR');
+        const endTs = firstClosedAt || f.resolutiondate || '';
+        const workSpeedSec = calcDurationSec(firstInProgressAt || f.created, endTs);
         const shiftIct = classifyShiftIct(firstInProgressAt || f.created);
         subRows.push([
           key, projectKey, issueType, linkedStr, parentKey,
@@ -312,9 +323,10 @@ function syncJiraToSheet(opts) {
           (f.status && f.status.name) || '',
           (f.priority && f.priority.name) || '',
           (f.assignee && f.assignee.displayName) || 'Unassigned',
-          respOp, participants,
+          respOp, teamName, participants,
           (f.reporter && f.reporter.displayName) || '',
-          clientTag, f.created || '', firstInProgressAt, f.updated || '', f.resolutiondate || '',
+          clientTag, outputPhotos,
+          f.created || '', firstInProgressAt, firstClosedAt, f.updated || '', f.resolutiondate || '',
           workSpeedSec, shiftIct,
           getFieldByName(allFieldsNamed, 'Assessment point'),
           labelsStr, histories.length, allFieldsJson, syncedAt,
@@ -487,11 +499,12 @@ function classifyShiftIct(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  // Convert UTC ms to ICT (UTC+7)
-  const ictHour = new Date(d.getTime() + 7 * 3600 * 1000).getUTCHours();
-  if (ictHour >= 6 && ictHour < 14) return 'Morning (06:00-14:00)';
-  if (ictHour >= 14 && ictHour < 22) return 'Afternoon (14:00-22:00)';
-  return 'Night (22:00-06:00)';
+  // Convert UTC ms to ICT (UTC+7) and match 06:30 / 14:30 / 22:30 shift boundaries
+  const ict = new Date(d.getTime() + 7 * 3600 * 1000);
+  const mins = ict.getUTCHours() * 60 + ict.getUTCMinutes();
+  if (mins >= 390 && mins < 870) return 'Morning (06:30-14:30)';
+  if (mins >= 870 && mins < 1350) return 'Afternoon (14:30-22:30)';
+  return 'Night (22:30-06:30)';
 }
 
 function jsonResponse(obj) {
