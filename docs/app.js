@@ -11,11 +11,13 @@
   const state = {
     issues: [],
     issueByKey: {},
+    comments: [],
     history: [],
     fields: [],
     filteredIssues: [],
     mainTasks: [],
     subTasks: [],
+    filteredComments: [],
     filteredHistory: [],
     mainPage: 1,
     subPage: 1,
@@ -187,6 +189,8 @@
       });
     });
 
+    $('commentCategoryFilter').addEventListener('change', renderCommentsTab);
+    $('commentRoleFilter').addEventListener('change', renderCommentsTab);
     $('historyFieldFilter').addEventListener('input', renderHistoryTable);
     $('historyAuthorFilter').addEventListener('input', renderHistoryTable);
     $('fieldPicker').addEventListener('change', renderFieldExplorer);
@@ -238,6 +242,7 @@
     } else {
       state.issues = Array.isArray(data.issues) ? data.issues : [];
     }
+    state.comments = Array.isArray(data.comments) ? data.comments : [];
     state.history = Array.isArray(data.history) ? data.history : [];
     state.fields = Array.isArray(data.fields) ? data.fields : [];
     state.issueByKey = {};
@@ -384,12 +389,14 @@
     state.subTasks = state.filteredIssues.filter(isSubtaskIssue);
 
     const allowedKeys = new Set(state.filteredIssues.map((i) => i.Key));
+    state.filteredComments = state.comments.filter((c) => allowedKeys.has(c['Issue Key']));
     state.filteredHistory = state.history.filter((h) => allowedKeys.has(h['Issue Key']));
 
     renderKPIs();
     renderMainTable();
     renderSubTable();
-    renderTreeView();
+    renderCommentsTab();
+    renderPerformanceTab();
     renderHistoryTable();
     renderFieldExplorer();
   }
@@ -413,8 +420,19 @@
 
     $('tabCountMain').textContent = state.mainTasks.length;
     $('tabCountSub').textContent = state.subTasks.length;
+    $('tabCountComments').textContent = state.filteredComments.length;
+    $('tabCountPerf').textContent = state.filteredIssues.filter(isDeviationIssue).length;
     $('tabCountHistory').textContent = state.filteredHistory.length;
     $('tabCountFields').textContent = Math.max(0, $('fieldPicker').options.length - 1);
+  }
+
+  function isDeviationIssue(iss) {
+    const ap = String(iss['Assessment point'] || getAnyFieldString(iss, 'Assessment point') || '').toLowerCase();
+    return ap.includes('correction') || ap.includes('deviation');
+  }
+
+  function splitLabels(iss) {
+    return String(iss.Labels || '').split(',').map((s) => s.trim()).filter(Boolean);
   }
 
   function renderMainTable() {
@@ -495,67 +513,114 @@
     return keys;
   }
 
-  function renderTreeView() {
-    const container = $('treeContainer');
-    if (!container) return;
+  function renderCommentsTab() {
+    const catFilter = $('commentCategoryFilter').value;
+    const roleFilter = $('commentRoleFilter').value;
 
-    const parents = state.mainTasks.filter((iss) => extractLinkedKeys(iss).length > 0 || iss.Project === 'IPG');
-    $('tabCountTree').textContent = parents.length;
-    $('treeCountInfo').textContent = `${parents.length} main/linked parent tasks (showing up to 100)`;
-    container.innerHTML = '';
-
-    if (!parents.length) {
-      container.innerHTML = '<p class="muted">No IPG or linked parent tasks match the current filters.</p>';
-      return;
-    }
-
-    parents.slice(0, 100).forEach((parent) => {
-      const linkedKeys = extractLinkedKeys(parent);
-      const card = document.createElement('div');
-      card.className = 'tree-card';
-
-      const head = document.createElement('div');
-      head.className = 'tree-parent';
-      head.innerHTML = `
-        <div>
-          <strong>${escapeHtml(parent.Key)}</strong>
-          <span class="badge">${escapeHtml(parent.Project)}</span>
-          <span class="badge ${statusBadgeClass(parent.Status)}">${escapeHtml(parent.Status)}</span>
-          <span>${escapeHtml(parent.Summary)}</span>
-        </div>
-        <button type="button" class="btn btn-secondary btn-sm">Inspect Main</button>
-      `;
-      head.querySelector('button').addEventListener('click', () => openIssueModal(parent));
-      card.appendChild(head);
-
-      const childrenWrap = document.createElement('div');
-      childrenWrap.className = 'tree-children';
-      if (!linkedKeys.length) {
-        childrenWrap.innerHTML = '<span class="muted">No linked sub-tasks recorded.</span>';
-      } else {
-        linkedKeys.forEach((ck) => {
-          const child = state.issueByKey[ck];
-          const row = document.createElement('div');
-          row.className = 'tree-child-row';
-          if (child) {
-            row.innerHTML = `
-              <strong>${escapeHtml(child.Key)}</strong>
-              <span class="badge">${escapeHtml(child['Issue Type'])}</span>
-              <span class="badge ${statusBadgeClass(child.Status)}">${escapeHtml(child.Status)}</span>
-              <span>${escapeHtml(child.Assignee)}</span>
-              <span class="muted">${escapeHtml(child.Summary)}</span>
-              <button type="button" class="btn btn-ghost btn-sm">Inspect</button>
-            `;
-            row.querySelector('button').addEventListener('click', () => openIssueModal(child));
-          } else {
-            row.innerHTML = `<strong>${escapeHtml(ck)}</strong> <span class="muted">(Outside current sync window)</span>`;
-          }
-          childrenWrap.appendChild(row);
-        });
-      }
-      card.appendChild(childrenWrap);
-      container.appendChild(card);
+    const rows = state.filteredComments.filter((c) => {
+      if (catFilter && c.Category !== catFilter) return false;
+      if (roleFilter && c['Task Role'] !== roleFilter) return false;
+      return true;
     });
+
+    $('commentsCountInfo').textContent = `${rows.length} matching comments (showing up to 200)`;
+    const tbody = $('commentsTbody');
+    tbody.innerHTML = '';
+
+    rows.slice(0, 200).forEach((c) => {
+      const lag = c['QS Lag (Sec)'] !== '' && c['QS Lag (Sec)'] !== undefined
+        ? formatDuration(Number(c['QS Lag (Sec)']))
+        : '';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(c['Issue Key'])}</strong></td>
+        <td>${escapeHtml(c['Client TAG'] || '')}</td>
+        <td><span class="badge">${escapeHtml(c['Category Label'] || c.Category)}</span></td>
+        <td>${escapeHtml(c.Author)}</td>
+        <td>${escapeHtml(formatDate(c['Created At']))}</td>
+        <td style="max-width:340px;white-space:pre-wrap;">${escapeHtml(c.Body || '')}</td>
+        <td>${escapeHtml(c['Paired QS Author'] || '')}</td>
+        <td>${escapeHtml(lag)}</td>
+        <td style="max-width:320px;white-space:pre-wrap;">${escapeHtml(c['Paired QS Body'] || '')}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderPerformanceTab() {
+    // 1. Most Deviation Labels
+    const labelMap = {};
+    state.filteredIssues.forEach((iss) => {
+      const dev = isDeviationIssue(iss);
+      splitLabels(iss).forEach((lbl) => {
+        if (!labelMap[lbl]) labelMap[lbl] = { total: 0, dev: 0 };
+        labelMap[lbl].total++;
+        if (dev) labelMap[lbl].dev++;
+      });
+    });
+    const labelsSorted = Object.entries(labelMap).sort((a, b) => b[1].dev - a[1].dev || b[1].total - a[1].total);
+    const lblBody = $('perfLabelsTbody');
+    lblBody.innerHTML = '';
+    labelsSorted.slice(0, 40).forEach(([lbl, st]) => {
+      const rate = st.total ? Math.round((st.dev / st.total) * 100) : 0;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><span class="badge">${escapeHtml(lbl)}</span></td><td>${st.total}</td><td>${st.dev}</td><td>${rate}%</td>`;
+      lblBody.appendChild(tr);
+    });
+
+    // 2. QS Performance (from Paired QS Author & QS comments)
+    const qsMap = {};
+    state.filteredComments.forEach((c) => {
+      const qsAuthor = c['Paired QS Author'] || (c.Category === 'QS' ? c.Author : '');
+      if (!qsAuthor) return;
+      if (!qsMap[qsAuthor]) qsMap[qsAuthor] = { count: 0, lagSum: 0, lagCnt: 0, devKeys: new Set(), labels: {} };
+      qsMap[qsAuthor].count++;
+      if (c['QS Lag (Sec)'] !== '' && Number.isFinite(Number(c['QS Lag (Sec)']))) {
+        qsMap[qsAuthor].lagSum += Number(c['QS Lag (Sec)']);
+        qsMap[qsAuthor].lagCnt++;
+      }
+      const iss = state.issueByKey[c['Issue Key']];
+      if (iss && isDeviationIssue(iss)) qsMap[qsAuthor].devKeys.add(iss.Key);
+      if (iss) splitLabels(iss).forEach((l) => { qsMap[qsAuthor].labels[l] = (qsMap[qsAuthor].labels[l] || 0) + 1; });
+    });
+    const qsBody = $('perfQsTbody');
+    qsBody.innerHTML = '';
+    Object.entries(qsMap).sort((a, b) => b[1].count - a[1].count).forEach(([name, st]) => {
+      const avgLag = st.lagCnt ? formatDuration(Math.round(st.lagSum / st.lagCnt)) : '--';
+      const topLbls = topEntries(st.labels, 3).map((x) => `${x[0]} (${x[1]})`).join(', ');
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${escapeHtml(name)}</strong></td><td>${st.count}</td><td>${avgLag}</td><td>${st.devKeys.size}</td><td>${escapeHtml(topLbls)}</td>`;
+      qsBody.appendChild(tr);
+    });
+
+    // 3. Team / Assignee Performance
+    const teamMap = {};
+    state.filteredIssues.forEach((iss) => {
+      const who = iss.Assignee || 'Unassigned';
+      if (!teamMap[who]) teamMap[who] = { total: 0, dev: 0, labels: {} };
+      teamMap[who].total++;
+      if (isDeviationIssue(iss)) teamMap[who].dev++;
+      splitLabels(iss).forEach((l) => { teamMap[who].labels[l] = (teamMap[who].labels[l] || 0) + 1; });
+    });
+    const teamBody = $('perfTeamTbody');
+    teamBody.innerHTML = '';
+    Object.entries(teamMap).sort((a, b) => b[1].dev - a[1].dev || b[1].total - a[1].total).slice(0, 40).forEach(([name, st]) => {
+      const rate = st.total ? Math.round((st.dev / st.total) * 100) : 0;
+      const topLbls = topEntries(st.labels, 3).map((x) => `${x[0]} (${x[1]})`).join(', ');
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong>${escapeHtml(name)}</strong></td><td>${st.total}</td><td>${st.dev}</td><td>${rate}%</td><td>${escapeHtml(topLbls)}</td>`;
+      teamBody.appendChild(tr);
+    });
+  }
+
+  function formatDuration(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '--';
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    if (m < 60) return `${m}m ${s}s`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
   }
 
   function renderHistoryTable() {
