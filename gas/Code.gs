@@ -97,7 +97,7 @@ function setupScriptProperties() {
     JIRA_BASE_URL: DEFAULTS.JIRA_BASE_URL,
     JIRA_EMAIL: 'lanhoang0802@gmail.com',
     JIRA_API_TOKEN: 'PASTE_YOUR_JIRA_API_TOKEN_HERE',
-    SPREADSHEET_ID: '', // Leave blank if bound to the Google Sheet
+    SPREADSHEET_ID: '1Sq-91NKjSW631rRHQDiIanVPLiRbMCmIz37HaNndnmY',
     APP_PIN: '', // Optional PIN for dashboard access
   }, false);
   Logger.log('Script properties initialized. Set JIRA_API_TOKEN in Project Settings -> Script Properties.');
@@ -225,6 +225,32 @@ function writeTableSheet(ss, name, headers, rows) {
     }
   }
   return sheet;
+}
+
+/**
+ * Merges incoming rows into an existing sheet by composite key function.
+ * Existing rows whose key is not in incomingRows are preserved; matching keys are updated.
+ */
+function mergeTableSheet(ss, name, headers, incomingRows, keyFn) {
+  const sheet = getOrCreateSheet(ss, name, headers);
+  const lastRow = sheet.getLastRow();
+  const mergedMap = new Map();
+
+  if (lastRow >= 2) {
+    const existing = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    for (const row of existing) {
+      if (row[0] === '' || row[0] === null) continue;
+      mergedMap.set(keyFn(row), row);
+    }
+  }
+
+  for (const row of incomingRows) {
+    mergedMap.set(keyFn(row), row);
+  }
+
+  const allRows = Array.from(mergedMap.values());
+  writeTableSheet(ss, name, headers, allRows);
+  return allRows.length;
 }
 
 /**
@@ -387,8 +413,8 @@ function syncJiraToSheet(opts) {
     nextPageToken = res.nextPageToken;
   }
 
-  writeTableSheet(ss, TABS.ISSUES, ISSUE_HEADERS, issueRows);
-  writeTableSheet(ss, TABS.HISTORY, HISTORY_HEADERS, historyRows);
+  const totalIssues = mergeTableSheet(ss, TABS.ISSUES, ISSUE_HEADERS, issueRows, r => String(r[0]));
+  const totalHistory = mergeTableSheet(ss, TABS.HISTORY, HISTORY_HEADERS, historyRows, r => `${r[0]}|${r[5]}|${r[8]}`);
 
   const durationSec = ((Date.now() - startMs) / 1000).toFixed(1);
   const statusLabel = truncated ? 'PARTIAL_TIME_LIMIT' : 'OK';
@@ -411,8 +437,10 @@ function syncJiraToSheet(opts) {
     syncedAt: syncedAt,
     jql: jql,
     issuesCount: issueRows.length,
+    totalSheetIssues: totalIssues,
     subtasksCount: subtasksCount,
     historyRows: historyRows.length,
+    totalSheetHistory: totalHistory,
     fieldsCataloged: fieldRows.length,
     durationSec: Number(durationSec),
     status: statusLabel,
