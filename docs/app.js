@@ -9,6 +9,7 @@
 
   const state = {
     issues: [],
+    issueByKey: {},
     history: [],
     fields: [],
     filteredIssues: [],
@@ -183,9 +184,11 @@
     state.issues = Array.isArray(data.issues) ? data.issues : [];
     state.history = Array.isArray(data.history) ? data.history : [];
     state.fields = Array.isArray(data.fields) ? data.fields : [];
+    state.issueByKey = {};
 
     // Pre-parse All Fields JSON once for fast searching & field explorer
     for (const iss of state.issues) {
+      state.issueByKey[iss.Key] = iss;
       if (typeof iss['All Fields JSON'] === 'string' && iss['All Fields JSON']) {
         try {
           iss._parsedFields = JSON.parse(iss['All Fields JSON']);
@@ -276,6 +279,7 @@
     renderKPIs();
     renderCharts();
     renderIssuesTable();
+    renderTreeView();
     renderHistoryTable();
     renderFieldExplorer();
   }
@@ -425,6 +429,84 @@
       `;
       tr.querySelector('button').addEventListener('click', () => openIssueModal(iss));
       tbody.appendChild(tr);
+    });
+  }
+
+  function extractLinkedKeys(iss) {
+    const keys = [];
+    const rawLinks = String(iss['Linked Issues'] || '');
+    const rawSubs = String(iss['Subtask Keys'] || '');
+    const matches = (rawLinks + ' ' + rawSubs).match(/\b[A-Z]{2,10}-\d+\b/g) || [];
+    matches.forEach((k) => {
+      if (k !== iss.Key && !keys.includes(k)) keys.push(k);
+    });
+    return keys;
+  }
+
+  function renderTreeView() {
+    const container = $('treeContainer');
+    if (!container) return;
+
+    const parents = state.filteredIssues.filter((iss) => {
+      const linked = extractLinkedKeys(iss);
+      return linked.length > 0 || iss.Project === 'IPG';
+    });
+
+    $('tabCountTree').textContent = parents.length;
+    $('treeCountInfo').textContent = `${parents.length} main/linked parent tasks (showing up to 100)`;
+    container.innerHTML = '';
+
+    if (!parents.length) {
+      container.innerHTML = '<p class="muted">No IPG or linked parent tasks match the current filters.</p>';
+      return;
+    }
+
+    parents.slice(0, 100).forEach((parent) => {
+      const linkedKeys = extractLinkedKeys(parent);
+      const card = document.createElement('div');
+      card.className = 'tree-card';
+
+      const head = document.createElement('div');
+      head.className = 'tree-parent';
+      head.innerHTML = `
+        <div>
+          <strong>${escapeHtml(parent.Key)}</strong>
+          <span class="badge">${escapeHtml(parent.Project)}</span>
+          <span class="badge ${statusBadgeClass(parent.Status)}">${escapeHtml(parent.Status)}</span>
+          <span>${escapeHtml(parent.Summary)}</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm">Inspect Main</button>
+      `;
+      head.querySelector('button').addEventListener('click', () => openIssueModal(parent));
+      card.appendChild(head);
+
+      const childrenWrap = document.createElement('div');
+      childrenWrap.className = 'tree-children';
+      if (!linkedKeys.length) {
+        childrenWrap.innerHTML = '<span class="muted">No linked sub-tasks recorded.</span>';
+      } else {
+        linkedKeys.forEach((ck) => {
+          const child = state.issueByKey[ck];
+          const row = document.createElement('div');
+          row.className = 'tree-child-row';
+          if (child) {
+            row.innerHTML = `
+              <strong>${escapeHtml(child.Key)}</strong>
+              <span class="badge">${escapeHtml(child['Issue Type'])}</span>
+              <span class="badge ${statusBadgeClass(child.Status)}">${escapeHtml(child.Status)}</span>
+              <span>${escapeHtml(child.Assignee)}</span>
+              <span class="muted">${escapeHtml(child.Summary)}</span>
+              <button type="button" class="btn btn-ghost btn-sm">Inspect</button>
+            `;
+            row.querySelector('button').addEventListener('click', () => openIssueModal(child));
+          } else {
+            row.innerHTML = `<strong>${escapeHtml(ck)}</strong> <span class="muted">(Outside current 7-day sync window)</span>`;
+          }
+          childrenWrap.appendChild(row);
+        });
+      }
+      card.appendChild(childrenWrap);
+      container.appendChild(card);
     });
   }
 
