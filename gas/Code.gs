@@ -35,8 +35,9 @@ const MAIN_HEADERS = [
 
 const SUB_HEADERS = [
   'Key', 'Project', 'Issue Type', 'Linked Main Task(s)', 'Parent Key',
-  'Summary', 'Status', 'Priority', 'Assignee', 'Reporter',
-  'Client TAG', 'Created', 'Updated', 'Resolved',
+  'Summary', 'Status', 'Priority', 'Assignee', 'Responsible Operator',
+  'Participants', 'Reporter', 'Client TAG', 'Created', 'First In Progress At',
+  'Updated', 'Resolved', 'Work Speed (Sec)', 'Shift (ICT)',
   'Assessment point', 'Labels', 'History Count', 'All Fields JSON', 'Synced_At',
 ];
 
@@ -274,6 +275,7 @@ function syncJiraToSheet(opts) {
       const histories = (iss.changelog && Array.isArray(iss.changelog.histories)) ? iss.changelog.histories : [];
       const linkedStr = linkedKeys.join(', ');
       const linkedRef = parentKey || linkedStr;
+      let firstInProgressAt = '';
 
       for (const h of histories) {
         const author = (h.author && (h.author.displayName || h.author.emailAddress)) || 'System';
@@ -281,6 +283,11 @@ function syncJiraToSheet(opts) {
         const hId = String(h.id || '');
         const items = Array.isArray(h.items) ? h.items : [];
         for (const item of items) {
+          if (item.field === 'status' && String(item.toString || '').toLowerCase() === 'in progress') {
+            if (!firstInProgressAt || changedAt < firstInProgressAt) {
+              firstInProgressAt = changedAt;
+            }
+          }
           historyRows.push([
             key, roleLabel, projectKey, linkedRef, changedAt, author,
             item.field || '',
@@ -295,14 +302,20 @@ function syncJiraToSheet(opts) {
       const labelsStr = Array.isArray(f.labels) ? f.labels.join(', ') : '';
 
       if (isSub) {
+        const respOp = getFieldByName(allFieldsNamed, 'Responsible Operator ..  ') || getFieldByName(allFieldsNamed, 'Responsible Operator');
+        const participants = getFieldByName(allFieldsNamed, 'Participant');
+        const workSpeedSec = calcDurationSec(firstInProgressAt || f.created, f.resolutiondate);
+        const shiftIct = classifyShiftIct(firstInProgressAt || f.created);
         subRows.push([
           key, projectKey, issueType, linkedStr, parentKey,
           f.summary || '',
           (f.status && f.status.name) || '',
           (f.priority && f.priority.name) || '',
           (f.assignee && f.assignee.displayName) || 'Unassigned',
+          respOp, participants,
           (f.reporter && f.reporter.displayName) || '',
-          clientTag, f.created || '', f.updated || '', f.resolutiondate || '',
+          clientTag, f.created || '', firstInProgressAt, f.updated || '', f.resolutiondate || '',
+          workSpeedSec, shiftIct,
           getFieldByName(allFieldsNamed, 'Assessment point'),
           labelsStr, histories.length, allFieldsJson, syncedAt,
         ]);
@@ -460,6 +473,25 @@ function getFieldByName(namedMap, name) {
 function truncateCell(str) {
   if (!str) return '';
   return str.length > DEFAULTS.MAX_CELL_CHARS ? str.slice(0, DEFAULTS.MAX_CELL_CHARS - 15) + '...[TRUNCATED]' : str;
+}
+
+function calcDurationSec(startIso, endIso) {
+  if (!startIso || !endIso) return '';
+  const s = new Date(startIso).getTime();
+  const e = new Date(endIso).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e) || e < s) return '';
+  return Math.round((e - s) / 1000);
+}
+
+function classifyShiftIct(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  // Convert UTC ms to ICT (UTC+7)
+  const ictHour = new Date(d.getTime() + 7 * 3600 * 1000).getUTCHours();
+  if (ictHour >= 6 && ictHour < 14) return 'Morning (06:00-14:00)';
+  if (ictHour >= 14 && ictHour < 22) return 'Afternoon (14:00-22:00)';
+  return 'Night (22:00-06:00)';
 }
 
 function jsonResponse(obj) {
