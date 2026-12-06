@@ -14,7 +14,7 @@
       <div class="brand-logo" aria-hidden="true">JA</div>
       <div>
         <h1>Jira All-in-One Analytics</h1>
-        <p class="subtitle" id="syncStatusText">Not connected — configure Google Apps Script or load a 7-day snapshot</p>
+        <p class="subtitle" id="syncStatusText">Not connected — configure Apps Script in Settings or Load JSON</p>
       </div>
     </div>
 
@@ -23,13 +23,13 @@
         <input
           type="search"
           id="globalSearch"
-          placeholder="Search key, summary, any field value, or history..."
+          placeholder="Search key, summary, any field, or history..."
           aria-label="Global search across issues, fields, and history"
         />
       </div>
 
-      <button type="button" class="btn btn-primary" id="btnSync7d" title="Trigger 7-day Jira sync via Apps Script">
-        Sync 7d
+      <button type="button" class="btn btn-primary" id="btnFetchMerge" title="Fetch from Jira and merge into Google Sheet">
+        Fetch &amp; Merge Data
       </button>
       <label class="btn btn-secondary" for="jsonFileInput" title="Load a local JSON snapshot">
         Load JSON
@@ -43,31 +43,48 @@
   </header>
 
   <main class="container">
-    <!-- Filter Bar -->
+    <!-- Filter Bar: Date Range + Any Field & Value + Standard Filters -->
     <section class="filter-bar card" aria-label="Dashboard filters">
+      <div class="filter-group">
+        <label for="filterDateField">Date Field</label>
+        <select id="filterDateField">
+          <option value="Created">Created</option>
+          <option value="Updated">Updated</option>
+          <option value="Resolved">Resolved</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="filterDateFrom">From Date</label>
+        <input type="date" id="filterDateFrom" />
+      </div>
+      <div class="filter-group">
+        <label for="filterDateTo">To Date</label>
+        <input type="date" id="filterDateTo" />
+      </div>
+      <div class="filter-group">
+        <label for="filterAnyField">Any Field</label>
+        <select id="filterAnyField">
+          <option value="">-- Any Field --</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="filterAnyValue">Field Value</label>
+        <input
+          type="text"
+          id="filterAnyValue"
+          list="anyFieldValueList"
+          placeholder="Select or type value..."
+          disabled
+        />
+        <datalist id="anyFieldValueList"></datalist>
+      </div>
       <div class="filter-group">
         <label for="filterProject">Project</label>
         <select id="filterProject"><option value="">All Projects</option></select>
       </div>
       <div class="filter-group">
-        <label for="filterType">Issue Type</label>
-        <select id="filterType"><option value="">All Types</option></select>
-      </div>
-      <div class="filter-group">
-        <label for="filterScope">Task Scope</label>
-        <select id="filterScope">
-          <option value="">Main + Sub-tasks</option>
-          <option value="main">Main Tasks Only</option>
-          <option value="subtask">Sub-tasks Only</option>
-        </select>
-      </div>
-      <div class="filter-group">
         <label for="filterStatus">Status</label>
         <select id="filterStatus"><option value="">All Statuses</option></select>
-      </div>
-      <div class="filter-group">
-        <label for="filterAssignee">Assignee</label>
-        <select id="filterAssignee"><option value="">All Assignees</option></select>
       </div>
       <div class="filter-actions">
         <button type="button" class="btn btn-ghost" id="btnResetFilters">Reset</button>
@@ -77,9 +94,14 @@
     <!-- KPI Cards -->
     <section class="kpi-grid" aria-label="Key performance indicators">
       <article class="kpi-card card">
-        <span class="kpi-label">Total Issues</span>
-        <strong class="kpi-value" id="kpiTotal">0</strong>
-        <span class="kpi-sub" id="kpiTotalSub">0 main · 0 sub-tasks</span>
+        <span class="kpi-label">Main Tasks</span>
+        <strong class="kpi-value" id="kpiMainCount">0</strong>
+        <span class="kpi-sub" id="kpiMainSub">IPG / Assignment tasks</span>
+      </article>
+      <article class="kpi-card card">
+        <span class="kpi-label">Sub-tasks</span>
+        <strong class="kpi-value" id="kpiSubCount">0</strong>
+        <span class="kpi-sub" id="kpiSubSub">IN / URC / Jira sub-tasks</span>
       </article>
       <article class="kpi-card card">
         <span class="kpi-label">Completion Rate</span>
@@ -87,15 +109,139 @@
         <span class="kpi-sub" id="kpiCompletionSub">0 resolved / closed</span>
       </article>
       <article class="kpi-card card">
-        <span class="kpi-label">Avg Cycle Time</span>
-        <strong class="kpi-value" id="kpiCycle">--</strong>
-        <span class="kpi-sub" id="kpiCycleSub">Created → Resolved</span>
-      </article>
-      <article class="kpi-card card">
         <span class="kpi-label">History Events</span>
         <strong class="kpi-value" id="kpiHistory">0</strong>
         <span class="kpi-sub" id="kpiHistorySub">0 unique authors</span>
       </article>
+    </section>
+
+    <!-- Explorer Tabs: Main Tasks Tab + Sub-tasks Tab + Linked Tree + History + All Fields -->
+    <section class="card explorer-section">
+      <div class="tab-bar" role="tablist" aria-label="Data explorer views">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="main">
+          Main Tasks <span class="badge" id="tabCountMain">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="subtasks">
+          Sub-tasks <span class="badge" id="tabCountSub">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tree">
+          Main → Linked Sub-tasks <span class="badge" id="tabCountTree">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="history">
+          History <span class="badge" id="tabCountHistory">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="fields">
+          All Fields <span class="badge" id="tabCountFields">0</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: Main Tasks Table -->
+      <div class="tab-panel active" id="panel-main" role="tabpanel">
+        <div class="table-toolbar">
+          <span class="muted" id="mainPaginationInfo">Showing 0 main tasks</span>
+          <div class="pager">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnPrevMain">Prev</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnNextMain">Next</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Project</th>
+                <th>Type</th>
+                <th>Summary</th>
+                <th>Status</th>
+                <th>Client TAG</th>
+                <th>Linked Sub-tasks</th>
+                <th>Created</th>
+                <th>Deadline</th>
+                <th>History</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="mainTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: Sub-tasks Table -->
+      <div class="tab-panel" id="panel-subtasks" role="tabpanel" hidden>
+        <div class="table-toolbar">
+          <span class="muted" id="subPaginationInfo">Showing 0 sub-tasks</span>
+          <div class="pager">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnPrevSub">Prev</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnNextSub">Next</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Project</th>
+                <th>Type</th>
+                <th>Parent / Linked Main</th>
+                <th>Summary</th>
+                <th>Status</th>
+                <th>Assignee</th>
+                <th>Client TAG</th>
+                <th>Created</th>
+                <th>Updated</th>
+                <th>History</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="subTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: Main -> Linked Sub-tasks Tree -->
+      <div class="tab-panel" id="panel-tree" role="tabpanel" hidden>
+        <div class="table-toolbar">
+          <span class="muted" id="treeCountInfo">0 linked parent tasks</span>
+        </div>
+        <div class="tree-list" id="treeContainer"></div>
+      </div>
+
+      <!-- Tab 4: History Timeline -->
+      <div class="tab-panel" id="panel-history" role="tabpanel" hidden>
+        <div class="table-toolbar">
+          <div class="inline-filters">
+            <input type="search" id="historyFieldFilter" placeholder="Filter by changed field..." />
+            <input type="search" id="historyAuthorFilter" placeholder="Filter by author..." />
+          </div>
+          <span class="muted" id="historyCountInfo">0 events</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Changed At</th>
+                <th>Issue Key</th>
+                <th>Author</th>
+                <th>Field</th>
+                <th>From</th>
+                <th>To</th>
+              </tr>
+            </thead>
+            <tbody id="historyTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 5: All Fields Explorer -->
+      <div class="tab-panel" id="panel-fields" role="tabpanel" hidden>
+        <div class="field-explorer-bar">
+          <label for="fieldPicker">Select any Jira Field to analyze across filtered issues:</label>
+          <select id="fieldPicker"><option value="">-- Choose a field --</option></select>
+        </div>
+        <div class="field-stats-grid" id="fieldStatsContainer">
+          <p class="muted">Select a field above to see every value, frequency count, and matching issues.</p>
+        </div>
+      </div>
     </section>
 
     <!-- Charts Grid -->
@@ -124,99 +270,6 @@
         </div>
         <div class="chart-box"><canvas id="chartAssignee"></canvas></div>
       </article>
-    </section>
-
-    <!-- Explorer Tabs -->
-    <section class="card explorer-section">
-      <div class="tab-bar" role="tablist" aria-label="Data explorer views">
-        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="issues">
-          Issues &amp; Sub-tasks <span class="badge" id="tabCountIssues">0</span>
-        </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tree">
-          Main → Linked Sub-tasks <span class="badge" id="tabCountTree">0</span>
-        </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="history">
-          Full History Timeline <span class="badge" id="tabCountHistory">0</span>
-        </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="fields">
-          All Fields Explorer <span class="badge" id="tabCountFields">0</span>
-        </button>
-      </div>
-
-      <!-- Tab 1: Issues Table -->
-      <div class="tab-panel active" id="panel-issues" role="tabpanel">
-        <div class="table-toolbar">
-          <span class="muted" id="issuesPaginationInfo">Showing 0 issues</span>
-          <div class="pager">
-            <button type="button" class="btn btn-ghost btn-sm" id="btnPrevPage">Prev</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnNextPage">Next</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Key</th>
-                <th>Project</th>
-                <th>Type</th>
-                <th>Summary</th>
-                <th>Status</th>
-                <th>Assignee</th>
-                <th>Client</th>
-                <th>Updated</th>
-                <th>History</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="issuesTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Tab 1.5: Main -> Linked Sub-tasks Tree (IPG / URC -> IN) -->
-      <div class="tab-panel" id="panel-tree" role="tabpanel" hidden>
-        <div class="table-toolbar">
-          <span class="muted" id="treeCountInfo">0 linked parent tasks</span>
-        </div>
-        <div class="tree-list" id="treeContainer"></div>
-      </div>
-
-      <!-- Tab 2: History Timeline -->
-      <div class="tab-panel" id="panel-history" role="tabpanel" hidden>
-        <div class="table-toolbar">
-          <div class="inline-filters">
-            <input type="search" id="historyFieldFilter" placeholder="Filter by changed field (e.g. status, Link, Participant)..." />
-            <input type="search" id="historyAuthorFilter" placeholder="Filter by author..." />
-          </div>
-          <span class="muted" id="historyCountInfo">0 events</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Changed At</th>
-                <th>Issue Key</th>
-                <th>Author</th>
-                <th>Field</th>
-                <th>From</th>
-                <th>To</th>
-              </tr>
-            </thead>
-            <tbody id="historyTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Tab 3: All Fields Explorer -->
-      <div class="tab-panel" id="panel-fields" role="tabpanel" hidden>
-        <div class="field-explorer-bar">
-          <label for="fieldPicker">Select any Jira Field to analyze across filtered issues:</label>
-          <select id="fieldPicker"><option value="">-- Choose a field --</option></select>
-        </div>
-        <div class="field-stats-grid" id="fieldStatsContainer">
-          <p class="muted">Select a field above to see every value, frequency count, and matching issues.</p>
-        </div>
-      </div>
     </section>
   </main>
 
@@ -258,6 +311,10 @@
       <label>
         Apps Script Web App URL (<code>.../exec</code>)
         <input type="url" id="inputGasUrl" placeholder="https://script.google.com/macros/s/.../exec" required />
+      </label>
+      <label>
+        Sync Window (Days) for Fetch &amp; Merge
+        <input type="number" id="inputSyncDays" min="1" max="90" value="7" />
       </label>
       <label>
         App PIN (optional)
