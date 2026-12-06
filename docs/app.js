@@ -20,7 +20,6 @@
     mainPage: 1,
     subPage: 1,
     pageSize: 50,
-    charts: {},
   };
 
   const $ = (id) => document.getElementById(id);
@@ -53,7 +52,6 @@
       const next = cur === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem(STORAGE_KEYS.THEME, next);
-      renderCharts();
     });
 
     $('btnSettings').addEventListener('click', () => $('settingsDialog').showModal());
@@ -381,7 +379,6 @@
     state.filteredHistory = state.history.filter((h) => allowedKeys.has(h['Issue Key']));
 
     renderKPIs();
-    renderCharts();
     renderMainTable();
     renderSubTable();
     renderTreeView();
@@ -410,78 +407,6 @@
     $('tabCountSub').textContent = state.subTasks.length;
     $('tabCountHistory').textContent = state.filteredHistory.length;
     $('tabCountFields').textContent = Math.max(0, $('fieldPicker').options.length - 1);
-  }
-
-  function renderCharts() {
-    if (typeof Chart === 'undefined') return;
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-    const textColor = isLight ? '#334155' : '#cbd5e1';
-    const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
-
-    const dailyMap = {};
-    const addDay = (iso, key) => {
-      if (!iso) return;
-      const d = String(iso).slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
-      if (!dailyMap[d]) dailyMap[d] = { created: 0, resolved: 0, changes: 0 };
-      dailyMap[d][key]++;
-    };
-    state.filteredIssues.forEach((i) => {
-      addDay(i.Created, 'created');
-      addDay(i.Resolved, 'resolved');
-    });
-    state.filteredHistory.forEach((h) => addDay(h['Changed At'], 'changes'));
-    const days = Object.keys(dailyMap).sort().slice(-14);
-
-    upsertChart('chartDaily', 'bar', {
-      labels: days,
-      datasets: [
-        { label: 'Created', data: days.map((d) => dailyMap[d].created), backgroundColor: '#ff6b00' },
-        { label: 'Resolved', data: days.map((d) => dailyMap[d].resolved), backgroundColor: '#60d480' },
-        { label: 'History Changes', data: days.map((d) => dailyMap[d].changes), backgroundColor: '#f7ba2b' },
-      ],
-    }, textColor, gridColor);
-
-    const statusCounts = countBy(state.filteredIssues, 'Status');
-    upsertChart('chartStatus', 'doughnut', {
-      labels: Object.keys(statusCounts),
-      datasets: [{
-        data: Object.values(statusCounts),
-        backgroundColor: ['#60d480', '#ff6b00', '#f7ba2b', '#ea5358', '#a1a1aa', '#38bdf8'],
-      }],
-    }, textColor, gridColor, { cutout: '60%' });
-
-    const projCounts = topEntries(countBy(state.filteredIssues, 'Project'), 10);
-    upsertChart('chartProject', 'bar', {
-      labels: projCounts.map((x) => x[0]),
-      datasets: [{ label: 'Issues', data: projCounts.map((x) => x[1]), backgroundColor: '#ff6b00' }],
-    }, textColor, gridColor);
-
-    const assCounts = topEntries(countBy(state.filteredIssues, 'Assignee'), 10);
-    upsertChart('chartAssignee', 'bar', {
-      labels: assCounts.map((x) => x[0]),
-      datasets: [{ label: 'Assigned Issues', data: assCounts.map((x) => x[1]), backgroundColor: '#f7ba2b' }],
-    }, textColor, gridColor, { indexAxis: 'y' });
-  }
-
-  function upsertChart(canvasId, type, data, textColor, gridColor, extraOptions = {}) {
-    if (state.charts[canvasId]) state.charts[canvasId].destroy();
-    const ctx = $(canvasId).getContext('2d');
-    const isDonut = type === 'doughnut';
-    state.charts[canvasId] = new Chart(ctx, {
-      type,
-      data,
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: textColor } } },
-        scales: isDonut ? {} : {
-          x: { ticks: { color: textColor }, grid: { color: gridColor } },
-          y: { ticks: { color: textColor }, grid: { color: gridColor } },
-        },
-        ...extraOptions,
-      },
-    });
   }
 
   function renderMainTable() {
