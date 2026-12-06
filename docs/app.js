@@ -344,9 +344,9 @@
     upsertChart('chartDaily', 'bar', {
       labels: days,
       datasets: [
-        { label: 'Created', data: days.map((d) => dailyMap[d].created), backgroundColor: '#3b82f6' },
-        { label: 'Resolved', data: days.map((d) => dailyMap[d].resolved), backgroundColor: '#22c55e' },
-        { label: 'History Changes', data: days.map((d) => dailyMap[d].changes), backgroundColor: '#f59e0b' },
+        { label: 'Created', data: days.map((d) => dailyMap[d].created), backgroundColor: '#ff6b00' },
+        { label: 'Resolved', data: days.map((d) => dailyMap[d].resolved), backgroundColor: '#60d480' },
+        { label: 'History Changes', data: days.map((d) => dailyMap[d].changes), backgroundColor: '#f7ba2b' },
       ],
     }, textColor, gridColor);
 
@@ -356,7 +356,7 @@
       labels: Object.keys(statusCounts),
       datasets: [{
         data: Object.values(statusCounts),
-        backgroundColor: ['#22c55e', '#3b82f6', '#f59e0b', '#a855f7', '#ec4899', '#64748b'],
+        backgroundColor: ['#60d480', '#ff6b00', '#f7ba2b', '#ea5358', '#a1a1aa', '#38bdf8'],
       }],
     }, textColor, gridColor, { cutout: '60%' });
 
@@ -364,14 +364,14 @@
     const projCounts = topEntries(countBy(state.filteredIssues, 'Project'), 10);
     upsertChart('chartProject', 'bar', {
       labels: projCounts.map((x) => x[0]),
-      datasets: [{ label: 'Issues', data: projCounts.map((x) => x[1]), backgroundColor: '#6366f1' }],
+      datasets: [{ label: 'Issues', data: projCounts.map((x) => x[1]), backgroundColor: '#ff6b00' }],
     }, textColor, gridColor);
 
     // 4. Assignee Horizontal Bar
     const assCounts = topEntries(countBy(state.filteredIssues, 'Assignee'), 10);
     upsertChart('chartAssignee', 'bar', {
       labels: assCounts.map((x) => x[0]),
-      datasets: [{ label: 'Assigned Issues', data: assCounts.map((x) => x[1]), backgroundColor: '#14b8a6' }],
+      datasets: [{ label: 'Assigned Issues', data: assCounts.map((x) => x[1]), backgroundColor: '#f7ba2b' }],
     }, textColor, gridColor, { indexAxis: 'y' });
   }
 
