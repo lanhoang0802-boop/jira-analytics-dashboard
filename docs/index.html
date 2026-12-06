@@ -258,5 +258,48 @@
       </div>
     </form>
   </dialog>
+
+  <script>
+    (function () {
+      function parseRgb(str) {
+        const m = str && str.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+        return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] !== undefined ? +m[4] : 1 } : null;
+      }
+      function luminance(c) {
+        const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+      }
+      function contrastRatio(c1, c2) {
+        const l1 = luminance(c1), l2 = luminance(c2);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      }
+      function getEffectiveBg(el) {
+        let cur = el;
+        while (cur && cur !== document.documentElement) {
+          const st = getComputedStyle(cur);
+          const bg = parseRgb(st.backgroundColor);
+          if (bg && bg.a > 0.25) return bg;
+          cur = cur.parentElement;
+        }
+        return parseRgb(getComputedStyle(document.body).backgroundColor) || { r: 25, g: 26, b: 26, a: 1 };
+      }
+      window.enforceAutoContrast = function () {
+        const darkInk = { r: 15, g: 23, b: 42, a: 1 }, lightInk = { r: 248, g: 250, b: 252, a: 1 };
+        document.querySelectorAll('button, a, p, span, h1, h2, h3, label, td, th, input, select').forEach(el => {
+          if (el.closest('.magic-card')) return;
+          if (el.dataset.origColor) el.style.color = el.dataset.origColor;
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden') return;
+          const fg = parseRgb(st.color), bg = getEffectiveBg(el);
+          if (fg && bg && contrastRatio(fg, bg) < 4.5) {
+            if (!el.dataset.origColor) el.dataset.origColor = el.style.color || '';
+            el.style.color = contrastRatio(darkInk, bg) >= contrastRatio(lightInk, bg) ? '#0f172a' : '#f8fafc';
+          }
+        });
+      };
+      document.addEventListener('DOMContentLoaded', () => setTimeout(window.enforceAutoContrast, 80));
+      document.addEventListener('click', () => setTimeout(window.enforceAutoContrast, 80));
+    })();
+  </script>
 </body>
 </html>
