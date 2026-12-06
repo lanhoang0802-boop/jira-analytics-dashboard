@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Jira All-in-One Analytics Dashboard</title>
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -242,34 +241,6 @@
           <p class="muted">Select a field above to see every value, frequency count, and matching issues.</p>
         </div>
       </div>
-    </section>
-
-    <!-- Charts Grid -->
-    <section class="charts-grid" aria-label="Visualizations">
-      <article class="card chart-card">
-        <div class="card-header">
-          <h2>Daily Activity (Created vs Resolved vs Changes)</h2>
-        </div>
-        <div class="chart-box"><canvas id="chartDaily"></canvas></div>
-      </article>
-      <article class="card chart-card">
-        <div class="card-header">
-          <h2>Status Breakdown</h2>
-        </div>
-        <div class="chart-box"><canvas id="chartStatus"></canvas></div>
-      </article>
-      <article class="card chart-card">
-        <div class="card-header">
-          <h2>Volume by Project</h2>
-        </div>
-        <div class="chart-box"><canvas id="chartProject"></canvas></div>
-      </article>
-      <article class="card chart-card">
-        <div class="card-header">
-          <h2>Top Assignees / Workload</h2>
-        </div>
-        <div class="chart-box"><canvas id="chartAssignee"></canvas></div>
-      </article>
     </section>
   </main>
 
