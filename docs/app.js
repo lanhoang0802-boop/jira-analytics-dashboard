@@ -231,7 +231,13 @@
   }
 
   function ingestDataset(data, statusLabel) {
-    state.issues = Array.isArray(data.issues) ? data.issues : [];
+    if (Array.isArray(data.mainTasks) || Array.isArray(data.subTasks)) {
+      const m = (data.mainTasks || []).map((x) => ({ ...x, _isSubtaskForced: false }));
+      const s = (data.subTasks || []).map((x) => ({ ...x, _isSubtaskForced: true }));
+      state.issues = [...m, ...s];
+    } else {
+      state.issues = Array.isArray(data.issues) ? data.issues : [];
+    }
     state.history = Array.isArray(data.history) ? data.history : [];
     state.fields = Array.isArray(data.fields) ? data.fields : [];
     state.issueByKey = {};
@@ -300,6 +306,8 @@
   }
 
   function isSubtaskIssue(iss) {
+    if (iss._isSubtaskForced === true) return true;
+    if (iss._isSubtaskForced === false) return false;
     if (iss['Is Subtask'] === true || String(iss['Is Subtask']).toLowerCase() === 'true') return true;
     if (iss.Project === 'IN') return true;
     const itype = String(iss['Issue Type'] || '').toLowerCase();
