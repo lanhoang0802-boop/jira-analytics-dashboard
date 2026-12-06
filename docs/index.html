@@ -123,8 +123,11 @@
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="subtasks">
           Sub-tasks <span class="badge" id="tabCountSub">0</span>
         </button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tree">
-          Main → Linked Sub-tasks <span class="badge" id="tabCountTree">0</span>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="comments">
+          Client &amp; QS Comments <span class="badge" id="tabCountComments">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="performance">
+          Deviations &amp; Performance <span class="badge" id="tabCountPerf">0</span>
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="history">
           History <span class="badge" id="tabCountHistory">0</span>
@@ -197,12 +200,85 @@
         </div>
       </div>
 
-      <!-- Tab 3: Main -> Linked Sub-tasks Tree -->
-      <div class="tab-panel" id="panel-tree" role="tabpanel" hidden>
+      <!-- Tab 3: Client Feedback & QS Assessment Comments -->
+      <div class="tab-panel" id="panel-comments" role="tabpanel" hidden>
         <div class="table-toolbar">
-          <span class="muted" id="treeCountInfo">0 linked parent tasks</span>
+          <div class="inline-filters">
+            <select id="commentCategoryFilter">
+              <option value="CLIENT">Client Feedback (with QS Reply)</option>
+              <option value="">All Comment Categories</option>
+              <option value="QS">QS Operator</option>
+              <option value="C_CLIENT_ACK">C- Client Notice (Public)</option>
+              <option value="C_SUB_COUNT">C- Sub Count (Internal)</option>
+              <option value="C_INTERNAL_NOTE">C- Internal Note</option>
+              <option value="OPERATOR">Operator / Internal</option>
+              <option value="BOT">System Bot</option>
+            </select>
+            <select id="commentRoleFilter">
+              <option value="Main Task">Main Tasks Only</option>
+              <option value="">Main + Sub-tasks</option>
+              <option value="Sub-task">Sub-tasks Only</option>
+            </select>
+          </div>
+          <span class="muted" id="commentsCountInfo">0 comments</span>
         </div>
-        <div class="tree-list" id="treeContainer"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Issue Key</th>
+                <th>Client TAG</th>
+                <th>Category</th>
+                <th>Author</th>
+                <th>Created</th>
+                <th>Comment / Client Feedback</th>
+                <th>Paired QS Author</th>
+                <th>QS Lag</th>
+                <th>QS Assessment / Reply</th>
+              </tr>
+            </thead>
+            <tbody id="commentsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 4: Deviations, Labels, QS & Team Performance -->
+      <div class="tab-panel" id="panel-performance" role="tabpanel" hidden>
+        <div class="modal-columns">
+          <div>
+            <h3>Most Deviation Labels</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Label</th><th>Total Tasks</th><th>Deviations (Corr A/B/C)</th><th>Rate</th></tr>
+                </thead>
+                <tbody id="perfLabelsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>QS Performance (QC Tasks, Deviations &amp; Top Labels)</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>QS / Assessor</th><th>QC Comments</th><th>Avg Lag</th><th>Deviations</th><th>Top Labels</th></tr>
+                </thead>
+                <tbody id="perfQsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top: 1.25rem;">
+          <h3>Team / Assignee Performance (Tasks, Deviations &amp; Top Labels)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Team Member / Assignee</th><th>Total Tasks</th><th>Deviations (Corr A/B/C)</th><th>Deviation Rate</th><th>Top Labels</th></tr>
+              </thead>
+              <tbody id="perfTeamTbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <!-- Tab 4: History Timeline -->
