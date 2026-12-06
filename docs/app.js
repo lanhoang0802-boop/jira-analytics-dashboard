@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbzmaDx3ODY2aAdcrgFOobxdcFBdbJQ3cGPpeU1avCxMOcFjw1vr5jMaTwY2GBSd_m9d/exec';
+
   const STORAGE_KEYS = {
     GAS_URL: 'jira_analytics_gas_url',
     SYNC_DAYS: 'jira_analytics_sync_days',
@@ -30,11 +32,12 @@
     applySavedTheme();
     bindEvents();
 
-    const savedUrl = localStorage.getItem(STORAGE_KEYS.GAS_URL);
+    const savedUrl = localStorage.getItem(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL;
     const savedDays = localStorage.getItem(STORAGE_KEYS.SYNC_DAYS) || '7';
     $('inputSyncDays').value = savedDays;
 
     if (savedUrl) {
+      localStorage.setItem(STORAGE_KEYS.GAS_URL, savedUrl);
       $('inputGasUrl').value = savedUrl;
       $('inputAppPin').value = localStorage.getItem(STORAGE_KEYS.APP_PIN) || '';
       fetchFromGas('read');
@@ -202,6 +205,9 @@
     const pin = localStorage.getItem(STORAGE_KEYS.APP_PIN) || '';
 
     const params = new URLSearchParams({ action, ...extraParams });
+    if (action === 'read' && !params.has('includeHistory')) {
+      params.set('includeHistory', '0');
+    }
     if (pin) params.set('pin', pin);
 
     $('btnFetchMerge').disabled = true;
